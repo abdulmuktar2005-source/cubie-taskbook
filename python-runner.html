@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Python output</title>
+<style>
+body{margin:12px;color:#142c25;font:15px system-ui,sans-serif}pre{white-space:pre-wrap;overflow-wrap:anywhere}#drawing{overflow:auto}canvas{max-width:100%;height:auto}
+</style>
+<p id="status" role="status">Loading Python…</p>
+<pre id="console" aria-label="Python console"></pre>
+<div id="drawing"></div>
+<script src="https://cdn.jsdelivr.net/npm/skulpt@1.2.0/dist/skulpt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/skulpt@1.2.0/dist/skulpt-stdlib.js"></script>
+<script>
+addEventListener('message', async event => {
+  if (event.source !== parent || typeof event.data?.code !== 'string') return;
+  const status = document.getElementById('status');
+  const consoleOutput = document.getElementById('console');
+  if (!window.Sk || !Sk.builtinFiles) {
+    status.textContent = 'Python could not load. Check your connection and try again.';
+    return;
+  }
+  status.textContent = 'Running Python…';
+  Sk.configure({
+    output: value => consoleOutput.append(value),
+    read: filename => {
+      if (!(filename in Sk.builtinFiles.files)) throw Error('Module unavailable: ' + filename);
+      return Sk.builtinFiles.files[filename];
+    },
+    execLimit: 3000,
+    yieldLimit: 100,
+    inputfun: prompt => window.prompt(prompt) ?? '',
+    __future__: Sk.python3
+  });
+  Sk.TurtleGraphics = {target: 'drawing', width: 560, height: 350};
+  const turtleCode = event.data.code.replace(/(['"])(dark blue|light blue)\1/gi, (_, quote, color) => quote + color.replace(' ', '') + quote);
+  const source = /\bTurtle\s*\(/.test(event.data.code) ? 'from turtle import Turtle\n' + turtleCode : event.data.code;
+  try {
+    await Sk.misceval.asyncToPromise(() => Sk.importMainWithBody('<task>', false, source, true));
+    status.textContent = 'Finished';
+  } catch (error) {
+    status.textContent = 'Python error';
+    consoleOutput.append(String(error));
+  }
+});
+</script>
+</html>
