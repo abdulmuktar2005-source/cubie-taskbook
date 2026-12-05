@@ -5,29 +5,31 @@
 <title>Cubie Taskbook</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#eff4f1;color:#142c25;font:16px system-ui,sans-serif}header{background:#102d24;color:#fff}header div,main{max-width:1100px;margin:auto;padding:20px 24px}header div,.hero,.bar,.codebar{display:flex;align-items:center;justify-content:space-between;gap:16px}header strong{letter-spacing:.04em}header span,.tag{color:#c1ecac}button,input,textarea{font:inherit}button{cursor:pointer;padding:10px 16px;border-radius:8px;border:1px solid #a9c8bc;background:white;color:#142c25;font-weight:650}.primary{background:#bcf78d;border-color:#bcf78d}.hero{padding:30px 0 22px}h1,h2,p{margin:0}h1{font-size:clamp(2.3rem,6vw,4rem);letter-spacing:-.065em}p{margin-top:8px;color:#465e55}.search{width:100%;margin:0 0 20px}input,textarea{width:100%;background:white;color:inherit;padding:11px 12px;border:1px solid #a9c8bc;border-radius:8px}article{padding:22px;background:white;border:1px solid #d0dfd8;border-radius:16px;margin-bottom:18px}.tag{display:inline-block;background:#173b2d;padding:4px 10px;border-radius:6px;font-size:.875rem;margin-bottom:9px}.grid{margin-top:18px;display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}.shot,.code{border-radius:10px;overflow:hidden;background:#181c1d;color:#edf8f2}.shot img{width:100%;display:block;max-height:460px;object-fit:contain}.codebar{padding:9px 12px;background:#24352f}.codebar button{padding:4px 10px}pre{margin:0;padding:14px;max-height:390px;overflow:auto;line-height:1.55;color:#d5ecdb}dialog{width:min(540px,calc(100% - 24px));border:1px solid #abc5b7;border-radius:14px;padding:22px;color:inherit}dialog::backdrop{background:#112a22a0}label{display:block;margin:12px 0}label input,label textarea{display:block;margin-top:4px}textarea{min-height:70px}select{font:inherit;color:inherit;background:white;border:1px solid #a9c8bc;border-radius:8px;padding:10px;width:100%}.filters{display:grid;grid-template-columns:1fr minmax(130px,220px);gap:12px}.codebar div{display:flex;gap:6px}.runner{width:min(760px,calc(100% - 24px))}.runner iframe{display:block;width:100%;height:min(60vh,540px);border:1px solid #a9c8bc;border-radius:8px;margin-top:12px;background:white}footer{color:#465e55;padding:12px 0 28px}@media(max-width:680px){.grid{grid-template-columns:1fr}.hero{align-items:flex-start;flex-direction:column}article{padding:15px}}
+.task-actions{margin-bottom:9px;flex-wrap:wrap}.task-actions .tag{margin:0}.task-actions button{padding:4px 10px}.delete{color:#8c2424}label input[type=checkbox]{display:inline;width:auto}
 </style>
 <header><div><strong>Cubie Taskbook</strong><span>Personal reference</span></div></header>
 <main>
 <section class="hero"><div><h1>Task library</h1><p>Keep Cubie screenshots, notes, and code together.</p></div><button id="add" class="primary">+ Add task</button></section>
 <div class="filters"><input id="search" class="search" type="search" placeholder="Search courses or tasks…" aria-label="Search courses or tasks"><div><select id="course" aria-label="Filter by course"><option value="">All courses</option><option>Python</option><option>HTML</option></select></div></div>
 <section id="tasks" aria-label="Saved tasks"></section>
-<footer>New entries are saved in this browser.</footer>
+<footer>Tasks and changes are saved in this browser.</footer>
 </main>
 <dialog id="editor">
 <form id="form">
-<h2>Add a Cubie task</h2>
-<label>Task title<input name="title" required maxlength="120"></label>
+<h2 id="editor-title">Add a Cubie task</h2>
+<label>Task title (optional)<input name="title" maxlength="120"></label>
 <label>Course<select name="course" required><option>Python</option><option>HTML</option><option>Other</option></select></label>
 <label>Topic<input name="topic" maxlength="60" placeholder="e.g. Python Turtle"></label>
 <label>Notes<textarea name="notes"></textarea></label>
 <label>Screenshot<input name="image" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label>
+<label id="remove-image-label" hidden><input name="removeImage" type="checkbox"> Remove current screenshot</label>
 <label>Code<textarea name="code" required spellcheck="false"></textarea></label>
 <p id="error" role="alert"></p>
 <div class="bar"><button id="cancel" type="button">Cancel</button><button class="primary">Save task</button></div>
 </form>
 </dialog>
 <dialog class="runner" id="runner"><div class="bar"><h2 id="run-title">Run code</h2><button id="close-runner">Close</button></div><iframe id="output" title="Code output" sandbox="allow-scripts"></iframe></dialog>
-<template id="card"><article><span class="tag"></span><h2></h2><p></p><div class="grid"><div class="shot"><img></div><div class="code"><div class="codebar"><strong>Code</strong><div><button class="run">Run</button><button class="copy">Copy code</button></div></div><pre><code></code></pre></div></div></article></template>
+<template id="card"><article><div class="bar task-actions"><span class="tag"></span><div><button class="edit">Edit</button> <button class="delete">Delete</button></div></div><h2></h2><p></p><div class="grid"><div class="shot"><img></div><div class="code"><div class="codebar"><strong>Code</strong><div><button class="run">Run</button><button class="copy">Copy code</button></div></div><pre><code></code></pre></div></div></article></template>
 <script>
 const starter = {
   title: 'Square and a Diamond in the Middle',
@@ -67,8 +69,17 @@ tom.end_fill()`
 };
 const find = id => document.getElementById(id);
 const key = 'cubie-taskbook-v1';
-let entries = [];
-try { entries = JSON.parse(localStorage.getItem(key) || '[]'); } catch {}
+let entries = [starter];
+try {
+  const saved = JSON.parse(localStorage.getItem(key) || '[]');
+  if (Array.isArray(saved)) entries = [...saved, starter];
+  else if (Array.isArray(saved?.tasks)) entries = saved.tasks;
+} catch {}
+let editingIndex = null;
+function saveTasks(tasks) {
+  localStorage.setItem(key, JSON.stringify({tasks}));
+  entries = tasks;
+}
 const editor = find('editor');
 const form = find('form');
 function courseFor(task) {
@@ -109,24 +120,35 @@ function render() {
   const tasks = find('tasks');
   tasks.replaceChildren();
   const selectedCourse = find('course').value;
-  for (const task of [...entries, starter]) {
+  for (const [index, task] of entries.entries()) {
     const course = courseFor(task);
     if (selectedCourse && course !== selectedCourse) continue;
-    if (![course, task.title, task.topic, task.notes, task.code].join(' ').toLowerCase().includes(query)) continue;
+    const title = task.title || 'Untitled task';
+    if (![course, title, task.topic, task.notes, task.code].join(' ').toLowerCase().includes(query)) continue;
     const card = find('card').content.cloneNode(true);
     const tag = card.querySelector('.tag');
     tag.textContent = task.topic ? course + ' · ' + task.topic : course;
-    card.querySelector('h2').textContent = task.title;
+    card.querySelector('h2').textContent = title;
     card.querySelector('p').textContent = task.notes;
     const shot = card.querySelector('.shot');
     if (task.image) {
       shot.firstElementChild.src = task.image;
-      shot.firstElementChild.alt = 'Screenshot for ' + task.title;
+      shot.firstElementChild.alt = 'Screenshot for ' + title;
     } else {
       shot.remove();
       card.querySelector('.grid').style.gridTemplateColumns = '1fr';
     }
     card.querySelector('code').textContent = task.code;
+    card.querySelector('.edit').onclick = () => openEditor(index);
+    card.querySelector('.delete').onclick = () => {
+      if (!window.confirm('Delete “' + title + '” from this browser?')) return;
+      try {
+        saveTasks(entries.filter((_, taskIndex) => taskIndex !== index));
+        render();
+      } catch {
+        window.alert('Could not delete this task. Check your browser storage.');
+      }
+    };
     const run = card.querySelector('.run');
     run.hidden = course === 'Other';
     run.onclick = () => runTask(task, course);
@@ -152,7 +174,21 @@ function render() {
 find('search').oninput = render;
 find('course').onchange = render;
 find('course').add(new Option('Other'));
-find('add').onclick = () => { form.reset(); if (find('course').value) form.elements.course.value = find('course').value; find('error').textContent = ''; editor.showModal(); };
+function openEditor(index = null) {
+  editingIndex = index;
+  const task = index === null ? null : entries[index];
+  form.reset();
+  find('editor-title').textContent = task ? 'Edit task' : 'Add a Cubie task';
+  find('remove-image-label').hidden = !task?.image;
+  form.elements.title.value = task?.title || '';
+  form.elements.course.value = task ? courseFor(task) : find('course').value || 'Python';
+  form.elements.topic.value = task?.topic || '';
+  form.elements.notes.value = task?.notes || '';
+  form.elements.code.value = task?.code || '';
+  find('error').textContent = '';
+  editor.showModal();
+}
+find('add').onclick = () => openEditor();
 find('cancel').onclick = () => editor.close();
 form.onsubmit = async event => {
   event.preventDefault();
@@ -160,12 +196,12 @@ form.onsubmit = async event => {
   const title = fields.get('title').trim();
   const code = fields.get('code');
   const error = find('error');
-  if (!title || !code.trim()) { error.textContent = 'Enter a title and code.'; return; }
+  if (!code.trim()) { error.textContent = 'Enter some code.'; return; }
   const file = fields.get('image');
   const submit = form.querySelector('[type=submit], button.primary');
   submit.disabled = true;
   try {
-    let image = '';
+    let image = fields.has('removeImage') ? '' : entries[editingIndex]?.image || '';
     if (file.size) {
       if (!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type) || file.size > 2000000) {
         error.textContent = 'Choose a PNG, JPEG, WebP, or GIF under 2 MB.';
@@ -178,9 +214,11 @@ form.onsubmit = async event => {
         reader.readAsDataURL(file);
       });
     }
-    const next = [{title, code, image, course: fields.get('course'), topic: fields.get('topic').trim(), notes: fields.get('notes').trim()}, ...entries];
-    localStorage.setItem(key, JSON.stringify(next));
-    entries = next;
+    const task = {title, code, image, course: fields.get('course'), topic: fields.get('topic').trim(), notes: fields.get('notes').trim()};
+    const next = [...entries];
+    if (editingIndex === null) next.unshift(task);
+    else next[editingIndex] = task;
+    saveTasks(next);
     find('search').value = '';
     find('course').value = fields.get('course');
     render();
